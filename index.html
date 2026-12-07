@@ -1,0 +1,1083 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <meta name="description" content="Sistema web liviano para administración de alquileres tradicionales multipropiedad, seguimiento de pagos mensuales y emisión de recibos.">
+  <title>Alquiler Control — Gestión de Alquileres Multipropiedad</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f766e'/%3E%3Cpath d='M32 14L12 30h6v18h10V36h8v12h10V30h6L32 14z' fill='%23ffffff'/%3E%3C/svg%3E">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('alquiler_control_theme');
+        if (!saved) {
+          var raw = localStorage.getItem('alquiler_control_data_v1');
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && parsed.settings && parsed.settings.theme === 'dark') {
+              saved = 'dark';
+            }
+          }
+        }
+        if (saved === 'dark') {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <!-- PANTALLA DE BLOQUEO POR PIN (OPCIONAL) -->
+  <div id="pin-lock-screen" class="pin-overlay hidden" aria-modal="true" role="dialog" aria-labelledby="pin-lock-title">
+    <div class="pin-card">
+      <div class="pin-brand">
+        <span class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 10.5L12 3l9 7.5"></path>
+            <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"></path>
+            <path d="M9 21V13h6v8"></path>
+          </svg>
+        </span>
+        <div>
+          <h1 id="pin-lock-title">Alquiler Control</h1>
+          <p class="muted">Ingresá tu PIN de 4 dígitos para continuar</p>
+        </div>
+      </div>
+
+      <div id="pin-dots" class="pin-dots" aria-label="PIN ingresado">
+        <span class="pin-dot"></span>
+        <span class="pin-dot"></span>
+        <span class="pin-dot"></span>
+        <span class="pin-dot"></span>
+      </div>
+
+      <p id="pin-error-msg" class="pin-error" role="alert" aria-live="polite"></p>
+
+      <div class="pin-keypad" id="pin-keypad">
+        <button type="button" class="pin-key" data-key="1">1</button>
+        <button type="button" class="pin-key" data-key="2">2</button>
+        <button type="button" class="pin-key" data-key="3">3</button>
+        <button type="button" class="pin-key" data-key="4">4</button>
+        <button type="button" class="pin-key" data-key="5">5</button>
+        <button type="button" class="pin-key" data-key="6">6</button>
+        <button type="button" class="pin-key" data-key="7">7</button>
+        <button type="button" class="pin-key" data-key="8">8</button>
+        <button type="button" class="pin-key" data-key="9">9</button>
+        <button type="button" class="pin-key pin-key-muted" data-key="clear" title="Limpiar">C</button>
+        <button type="button" class="pin-key" data-key="0">0</button>
+        <button type="button" class="pin-key pin-key-muted" data-key="backspace" title="Borrar último dígito" aria-label="Borrar">⌫</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- APLICACIÓN PRINCIPAL -->
+  <div id="app-shell" class="app-shell">
+    <!-- BARRA SUPERIOR -->
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <div class="brand">
+          <span class="brand-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 10.5L12 3l9 7.5"></path>
+              <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"></path>
+              <path d="M9 21V13h6v8"></path>
+            </svg>
+          </span>
+          <div>
+            <span class="brand-title">Alquiler Control</span>
+            <span class="brand-subtitle" id="landlord-subtitle">Gestión de alquileres multipropiedad</span>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button type="button" class="btn btn-primary btn-cta-mobile" id="btn-new-payment">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            <span>Registrar pago</span>
+          </button>
+          <button type="button" class="btn btn-secondary btn-cta-mobile" id="btn-new-property">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>
+            <span>Nueva propiedad</span>
+          </button>
+          <div class="topbar-utility-group">
+            <button type="button" class="btn btn-secondary btn-theme-toggle" id="btn-toggle-theme" aria-pressed="false" title="Cambiar a modo oscuro" aria-label="Cambiar entre modo claro y oscuro">
+              <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+              </svg>
+              <svg class="icon-sun hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="5"></circle>
+                <line x1="12" y1="1" x2="12" y2="3"></line>
+                <line x1="12" y1="21" x2="12" y2="23"></line>
+                <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+                <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+                <line x1="1" y1="12" x2="3" y2="12"></line>
+                <line x1="21" y1="12" x2="23" y2="12"></line>
+                <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+                <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+              </svg>
+              <span id="theme-toggle-label">Oscuro</span>
+            </button>
+            <button type="button" class="btn btn-ghost btn-icon" id="btn-open-settings" title="Configuración, respaldo y PIN" aria-label="Configuración, respaldo y PIN">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+              </svg>
+            </button>
+            <button type="button" class="btn btn-ghost btn-icon hidden" id="btn-lock-now" title="Bloquear con PIN" aria-label="Bloquear aplicación con PIN">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="container main-content">
+      <!-- CONTROLES DE FILTRO Y PERÍODO -->
+      <section class="controls-bar" aria-label="Filtros de período y propiedad">
+        <div class="control-group">
+          <label for="filter-period" class="control-label">Período mensual</label>
+          <div class="period-picker">
+            <button type="button" class="btn btn-ghost btn-icon-sm" id="btn-prev-month" title="Mes anterior" aria-label="Mes anterior">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+            </button>
+            <input type="month" id="filter-period" class="input period-input">
+            <button type="button" class="btn btn-ghost btn-icon-sm" id="btn-next-month" title="Mes siguiente" aria-label="Mes siguiente">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-current-month">Hoy</button>
+          </div>
+        </div>
+
+        <div class="control-group control-grow">
+          <label for="filter-property" class="control-label">Propiedad</label>
+          <select id="filter-property" class="input select-input">
+            <option value="all">Todas las propiedades</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="filter-status" class="control-label">Estado</label>
+          <select id="filter-status" class="input select-input">
+            <option value="all">Todos los estados</option>
+            <optgroup label="Estado de la propiedad">
+              <option value="active">Alquilado</option>
+              <option value="vacant">Disponible</option>
+              <option value="inactive">En refacción</option>
+            </optgroup>
+            <optgroup label="Estado de cobro del mes">
+              <option value="paid">Pagado</option>
+              <option value="partial">Pago parcial</option>
+              <option value="pending">Pendiente</option>
+              <option value="overdue">Vencido</option>
+            </optgroup>
+          </select>
+        </div>
+      </section>
+
+      <!-- TARJETAS DE RESUMEN CONSOLIDADO -->
+      <section class="stats-grid" aria-label="Resumen mensual consolidado">
+        <article class="stat-card">
+          <div class="stat-header">
+            <span class="stat-label">Propiedades activas</span>
+            <span class="stat-icon stat-icon-slate" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>
+            </span>
+          </div>
+          <div class="stat-value" id="stat-active-properties">0</div>
+          <div class="stat-sub" id="stat-active-sub">0 registradas en total</div>
+        </article>
+
+        <article class="stat-card">
+          <div class="stat-header">
+            <span class="stat-label">Cobrado este mes</span>
+            <span class="stat-icon stat-icon-emerald" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+            </span>
+          </div>
+          <div class="stat-value text-emerald" id="stat-collected">$ 0</div>
+          <div class="stat-sub" id="stat-collected-sub">Alquiler: $ 0 · Servicios: $ 0</div>
+        </article>
+
+        <article class="stat-card">
+          <div class="stat-header">
+            <span class="stat-label">Pendiente este mes</span>
+            <span class="stat-icon stat-icon-amber" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            </span>
+          </div>
+          <div class="stat-value text-amber" id="stat-pending">$ 0</div>
+          <div class="stat-sub" id="stat-pending-sub">0 propiedades sin cancelar</div>
+        </article>
+
+        <article class="stat-card">
+          <div class="stat-header">
+            <span class="stat-label">Alquiler mensual esperado</span>
+            <span class="stat-icon stat-icon-teal" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+            </span>
+          </div>
+          <div class="stat-value" id="stat-expected">$ 0</div>
+          <div class="progress-wrap">
+            <div class="progress-bar">
+              <div class="progress-fill" id="stat-progress-fill" style="width: 0%"></div>
+            </div>
+            <span class="stat-sub" id="stat-expected-sub">0% recaudado del alquiler base</span>
+          </div>
+        </article>
+      </section>
+
+      <!-- NAVEGACIÓN POR PESTAÑAS + INICIO / VOLVER ATRÁS -->
+      <div class="tabs-nav-row">
+        <div class="nav-quick-controls">
+          <button type="button" class="btn btn-home" id="btn-go-home" title="Ir al inicio (Mis Casas y Contratos)" aria-label="Ir al inicio">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 10.5L12 3l9 7.5"></path>
+              <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"></path>
+              <path d="M9 21V13h6v8"></path>
+            </svg>
+            <span>Inicio</span>
+          </button>
+          <button type="button" class="btn btn-back" id="btn-go-back" disabled title="Volver a la vista anterior" aria-label="Volver atrás">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M19 12H5"></path>
+              <polyline points="12 19 5 12 12 5"></polyline>
+            </svg>
+            <span>Volver atrás</span>
+          </button>
+        </div>
+        <nav class="tabs-bar" role="tablist" aria-label="Secciones de gestión">
+          <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="properties">
+            <span>Mis Casas y Contratos</span>
+            <span class="tab-badge" id="badge-properties-count">0</span>
+          </button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="calendar">
+            <span>Calendario</span>
+            <span class="tab-badge" id="badge-calendar-count">0</span>
+          </button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="tenants">
+            <span>Inquilinos</span>
+            <span class="tab-badge" id="badge-tenants-count">0</span>
+          </button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="payments">
+            <span>Historial de Pagos</span>
+            <span class="tab-badge" id="badge-payments-count">0</span>
+          </button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="receipts">
+            <span>Recibos Emitidos</span>
+            <span class="tab-badge" id="badge-receipts-count">0</span>
+          </button>
+        </nav>
+      </div>
+
+      <!-- VISTA 1: PROPIEDADES -->
+      <section id="tab-properties" class="tab-panel active" role="tabpanel">
+        <div id="properties-container" class="properties-grid"></div>
+      </section>
+
+      <!-- VISTA 1B: CALENDARIO MENSUAL Y CONTRATOS -->
+      <section id="tab-calendar" class="tab-panel" role="tabpanel">
+        <div class="calendar-toolbar">
+          <div class="calendar-nav">
+            <button type="button" class="btn btn-secondary btn-icon-sm" id="btn-cal-prev" title="Mes anterior" aria-label="Mes anterior">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+            </button>
+            <h2 id="calendar-month-title" class="calendar-month-title">Mes Año</h2>
+            <button type="button" class="btn btn-secondary btn-icon-sm" id="btn-cal-next" title="Mes siguiente" aria-label="Mes siguiente">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-cal-today">Hoy</button>
+          </div>
+          <div class="calendar-month-summary" id="calendar-month-summary"></div>
+        </div>
+
+        <div id="calendar-alerts-strip" class="calendar-alerts hidden" aria-label="Alertas de próximos aumentos y vencimientos de contrato"></div>
+
+        <div class="calendar-legend" aria-label="Referencias del calendario">
+          <span class="legend-item">
+            <span class="legend-swatch legend-lease"></span>
+            <span>Alquilado / Vigencia (inicio y fin de contrato)</span>
+          </span>
+          <span class="legend-item">
+            <span class="legend-swatch legend-due"></span>
+            <span>Vencimiento de pago</span>
+          </span>
+          <span class="legend-item">
+            <span class="legend-swatch legend-payment"></span>
+            <span>Pago registrado</span>
+          </span>
+          <span class="legend-item">
+            <span class="legend-swatch legend-increase"></span>
+            <span>Aumento programado</span>
+          </span>
+        </div>
+
+        <div class="calendar-layout">
+          <div class="calendar-card">
+            <div class="calendar-weekdays" aria-hidden="true">
+              <span>Lun</span>
+              <span>Mar</span>
+              <span>Mié</span>
+              <span>Jue</span>
+              <span>Vie</span>
+              <span>Sáb</span>
+              <span>Dom</span>
+            </div>
+            <div id="calendar-days-grid" class="calendar-grid"></div>
+          </div>
+
+          <aside id="calendar-day-panel" class="calendar-day-panel" aria-label="Detalle del día seleccionado"></aside>
+        </div>
+      </section>
+
+      <!-- VISTA 1C: INQUILINOS -->
+      <section id="tab-tenants" class="tab-panel" role="tabpanel">
+        <div class="panel-toolbar">
+          <div class="toolbar-left">
+            <input type="search" id="tenants-search" class="input search-input" placeholder="Buscar inquilino por nombre, DNI, teléfono o casa...">
+          </div>
+          <div class="toolbar-right">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-new-tenant">
+              + Nuevo inquilino
+            </button>
+          </div>
+        </div>
+        <div id="tenants-grid" class="tenants-grid"></div>
+      </section>
+
+      <!-- VISTA 2: HISTORIAL DE PAGOS -->
+      <section id="tab-payments" class="tab-panel" role="tabpanel">
+        <div class="panel-toolbar">
+          <div class="toolbar-left">
+            <input type="search" id="payments-search" class="input search-input" placeholder="Buscar por inquilino, casa, recibo o referencia...">
+            <label class="checkbox-inline">
+              <input type="checkbox" id="payments-all-periods">
+              <span>Ver todos los períodos</span>
+            </label>
+          </div>
+          <div class="toolbar-right">
+            <span class="muted small" id="payments-summary-line">0 pagos mostrados</span>
+          </div>
+        </div>
+        <div class="table-card">
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Recibo</th>
+                  <th>Período</th>
+                  <th>Propiedad / Inquilino</th>
+                  <th>Fecha pago</th>
+                  <th>Medio</th>
+                  <th class="text-right">Alquiler</th>
+                  <th class="text-right">Servicios / Otros</th>
+                  <th class="text-right">Total</th>
+                  <th class="text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="payments-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VISTA 3: RECIBOS -->
+      <section id="tab-receipts" class="tab-panel" role="tabpanel">
+        <div class="panel-toolbar">
+          <div class="toolbar-left">
+            <input type="search" id="receipts-search" class="input search-input" placeholder="Buscar recibo por número, inquilino o propiedad...">
+          </div>
+          <div class="toolbar-right">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-receipt-new-payment">
+              + Nuevo pago y recibo
+            </button>
+          </div>
+        </div>
+        <div id="receipts-grid" class="receipts-grid"></div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <div class="container footer-inner">
+        <span>Alquiler Control · Datos almacenados localmente en este navegador.</span>
+        <div class="footer-links">
+          <button type="button" class="link-btn" id="btn-quick-export">Descargar respaldo JSON</button>
+          <span aria-hidden="true">·</span>
+          <button type="button" class="link-btn" id="btn-footer-settings">Configuración y PIN</button>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- MODAL: PROPIEDAD (ALTA / EDICIÓN) -->
+  <div id="modal-property" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-property-title">
+    <div class="modal-backdrop" data-close-modal="modal-property"></div>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h2 id="modal-property-title">Nueva propiedad</h2>
+        <button type="button" class="btn btn-ghost btn-icon-sm" data-close-modal="modal-property" aria-label="Cerrar">✕</button>
+      </div>
+      <form id="form-property" class="modal-body">
+        <input type="hidden" id="prop-id">
+        <div class="form-section-title">Datos del inmueble</div>
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="prop-name">Nombre o referencia *</label>
+            <input type="text" id="prop-name" class="input" required placeholder="Ej: Casa Calle Roble 420">
+          </div>
+          <div class="form-field">
+            <label for="prop-status">Estado de la propiedad *</label>
+            <select id="prop-status" class="input">
+              <option value="active">Alquilado</option>
+              <option value="vacant">Disponible</option>
+              <option value="inactive">En refacción</option>
+            </select>
+          </div>
+          <div class="form-field form-field-full">
+            <label for="prop-address">Dirección completa</label>
+            <input type="text" id="prop-address" class="input" placeholder="Ej: Av. Roble 420, Barrio Norte">
+          </div>
+        </div>
+
+        <div class="form-section-title">Inquilino</div>
+        <div class="form-grid">
+          <div class="form-field form-field-full">
+            <label for="prop-tenant-ref">Vincular con inquilino registrado</label>
+            <div class="tenant-selector-row">
+              <select id="prop-tenant-ref" class="input">
+                <option value="">— Sin inquilino vinculado / Carga manual —</option>
+              </select>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-prop-quick-new-tenant">+ Nuevo inquilino</button>
+            </div>
+            <span class="field-hint">Elegí un inquilino para autocompletar sus datos y vincular sus archivos, o cargalo manualmente abajo.</span>
+          </div>
+          <div class="form-field">
+            <label for="prop-tenant-name">Nombre y apellido</label>
+            <input type="text" id="prop-tenant-name" class="input" placeholder="Ej: María González">
+          </div>
+          <div class="form-field">
+            <label for="prop-tenant-phone">Teléfono / WhatsApp</label>
+            <input type="tel" id="prop-tenant-phone" class="input" placeholder="Ej: +54 9 11 5555-1234">
+            <span class="field-hint">Incluí código de país para abrir WhatsApp directo.</span>
+          </div>
+          <div class="form-field">
+            <label for="prop-tenant-id">DNI / Documento</label>
+            <input type="text" id="prop-tenant-id" class="input" placeholder="Opcional">
+          </div>
+          <div class="form-field">
+            <label for="prop-tenant-email">Email</label>
+            <input type="email" id="prop-tenant-email" class="input" placeholder="Opcional">
+          </div>
+        </div>
+
+        <div class="form-section-title">Condiciones del alquiler</div>
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="prop-rent">Alquiler mensual base *</label>
+            <input type="number" id="prop-rent" class="input" required min="0" step="0.01" placeholder="0">
+          </div>
+          <div class="form-field">
+            <label for="prop-services">Servicios / Expensas habituales</label>
+            <input type="number" id="prop-services" class="input" min="0" step="0.01" placeholder="0">
+            <span class="field-hint">Se precarga como sugerencia al registrar un pago.</span>
+          </div>
+          <div class="form-field">
+            <label for="prop-due-day">Día de vencimiento (1 al 31)</label>
+            <input type="number" id="prop-due-day" class="input" min="0" max="31" value="10" placeholder="Ej: 10">
+            <span class="field-hint">Dejalo vacío o en 0 para no marcar vencimientos en el calendario.</span>
+          </div>
+          <div class="form-field">
+            <label for="prop-contract-start">Inicio de contrato</label>
+            <input type="date" id="prop-contract-start" class="input">
+          </div>
+          <div class="form-field">
+            <label for="prop-contract-duration">Duración del contrato (meses)</label>
+            <input type="number" id="prop-contract-duration" class="input" min="0" max="240" step="1" placeholder="Ej: 24">
+            <span class="field-hint">Calcula automáticamente la fecha de fin de contrato.</span>
+          </div>
+          <div class="form-field">
+            <label for="prop-contract-end">Fin de contrato</label>
+            <input type="date" id="prop-contract-end" class="input">
+          </div>
+          <div class="form-field">
+            <label for="prop-increase-frequency">Frecuencia de aumento</label>
+            <select id="prop-increase-frequency" class="input">
+              <option value="0">Sin aumento automático / solo fecha manual</option>
+              <option value="3">Cada 3 meses (Trimestral)</option>
+              <option value="4">Cada 4 meses (Cuatrimestral)</option>
+              <option value="6">Cada 6 meses (Semestral)</option>
+              <option value="12">Cada 12 meses (Anual)</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="prop-next-increase-date">Próxima fecha de aumento</label>
+            <input type="date" id="prop-next-increase-date" class="input">
+            <span class="field-hint">Opcional: define o ajusta la fecha exacta del próximo aumento.</span>
+          </div>
+          <div class="form-field">
+            <label for="prop-increase-percent">Porcentaje de aumento (%)</label>
+            <input type="number" id="prop-increase-percent" class="input" min="0" max="500" step="0.1" placeholder="Ej: 12">
+            <span class="field-hint">Se muestra como referencia en alertas y en el calendario.</span>
+          </div>
+          <div class="form-field form-field-full">
+            <label for="prop-adjustment">Notas de contrato y ajustes</label>
+            <textarea id="prop-adjustment" class="input textarea" rows="2" placeholder="Ej: Ajuste trimestral por IPC. Próximo aumento en Marzo 2027."></textarea>
+          </div>
+          <div class="form-field form-field-full">
+            <label for="prop-notes">Observaciones generales</label>
+            <textarea id="prop-notes" class="input textarea" rows="2" placeholder="Ej: Incluye cochera. Impuestos municipales a cargo del inquilino."></textarea>
+          </div>
+        </div>
+
+        <div class="form-section-title">Imágenes y documentos del contrato</div>
+        <div class="attachments-upload-box">
+          <div class="attachments-upload-bar">
+            <label class="btn btn-secondary btn-sm file-btn">
+              <span>+ Adjuntar fotos o PDF del contrato</span>
+              <input type="file" id="input-contract-files" accept="image/jpeg,image/png,image/webp,application/pdf" multiple hidden>
+            </label>
+            <span class="field-hint">JPG, PNG, WEBP o PDF. Las imágenes se optimizan automáticamente para ahorrar espacio.</span>
+          </div>
+          <div id="prop-contract-attachments-list" class="attachments-grid"></div>
+        </div>
+
+        <div class="form-section-header-row">
+          <div class="form-section-title" style="margin:0;">Garantes del contrato (1 o 2)</div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-toggle-guarantor-2">+ Agregar Garante 2</button>
+        </div>
+
+        <div class="guarantor-editor-card">
+          <div class="guarantor-editor-title">Garante 1</div>
+          <div class="form-grid">
+            <div class="form-field">
+              <label for="prop-g1-name">Nombre y apellido</label>
+              <input type="text" id="prop-g1-name" class="input" placeholder="Ej: Roberto González">
+            </div>
+            <div class="form-field">
+              <label for="prop-g1-id">DNI / CUIL / Documento</label>
+              <input type="text" id="prop-g1-id" class="input" placeholder="Ej: 20-18450221-4">
+            </div>
+            <div class="form-field">
+              <label for="prop-g1-phone">Teléfono / WhatsApp</label>
+              <input type="tel" id="prop-g1-phone" class="input" placeholder="Ej: +54 9 11 6000-4321">
+            </div>
+            <div class="form-field">
+              <label for="prop-g1-address">Domicilio</label>
+              <input type="text" id="prop-g1-address" class="input" placeholder="Ej: Calle Belgrano 740">
+            </div>
+            <div class="form-field form-field-full">
+              <label for="prop-g1-notes">Notas / tipo de garantía</label>
+              <input type="text" id="prop-g1-notes" class="input" placeholder="Ej: Recibo de sueldo / Garantía propietaria">
+            </div>
+          </div>
+          <div class="attachments-upload-box mt-8">
+            <div class="attachments-upload-bar">
+              <label class="btn btn-secondary btn-sm file-btn">
+                <span>+ Fotos / documentos Garante 1 (DNI, recibo, escritura)</span>
+                <input type="file" id="input-g1-files" accept="image/jpeg,image/png,image/webp,application/pdf" multiple hidden>
+              </label>
+            </div>
+            <div id="prop-g1-attachments-list" class="attachments-grid"></div>
+          </div>
+        </div>
+
+        <div id="guarantor-2-section" class="guarantor-editor-card hidden">
+          <div class="guarantor-editor-title">Garante 2 (opcional)</div>
+          <div class="form-grid">
+            <div class="form-field">
+              <label for="prop-g2-name">Nombre y apellido</label>
+              <input type="text" id="prop-g2-name" class="input" placeholder="Ej: Laura Fernández">
+            </div>
+            <div class="form-field">
+              <label for="prop-g2-id">DNI / CUIL / Documento</label>
+              <input type="text" id="prop-g2-id" class="input" placeholder="Ej: 27-25901334-8">
+            </div>
+            <div class="form-field">
+              <label for="prop-g2-phone">Teléfono / WhatsApp</label>
+              <input type="tel" id="prop-g2-phone" class="input" placeholder="Ej: +54 9 11 6111-2233">
+            </div>
+            <div class="form-field">
+              <label for="prop-g2-address">Domicilio</label>
+              <input type="text" id="prop-g2-address" class="input" placeholder="Ej: Av. Mitre 1250">
+            </div>
+            <div class="form-field form-field-full">
+              <label for="prop-g2-notes">Notas / tipo de garantía</label>
+              <input type="text" id="prop-g2-notes" class="input" placeholder="Ej: Recibo de sueldo / Garantía propietaria">
+            </div>
+          </div>
+          <div class="attachments-upload-box mt-8">
+            <div class="attachments-upload-bar">
+              <label class="btn btn-secondary btn-sm file-btn">
+                <span>+ Fotos / documentos Garante 2 (DNI, recibo, escritura)</span>
+                <input type="file" id="input-g2-files" accept="image/jpeg,image/png,image/webp,application/pdf" multiple hidden>
+              </label>
+            </div>
+            <div id="prop-g2-attachments-list" class="attachments-grid"></div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-property">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar propiedad</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: RESETEAR PROPIEDAD INDIVIDUAL -->
+  <div id="modal-reset-property" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-reset-property-title">
+    <div class="modal-backdrop" data-close-modal="modal-reset-property"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="modal-reset-property-title">Resetear propiedad</h2>
+        <button type="button" class="btn btn-ghost btn-icon-sm" data-close-modal="modal-reset-property" aria-label="Cerrar">✕</button>
+      </div>
+      <form id="form-reset-property" class="modal-body">
+        <input type="hidden" id="reset-prop-id">
+        <div class="reset-warning-box">
+          <strong id="reset-prop-name">Propiedad</strong>
+          <p id="reset-prop-summary" class="small">Esta acción solo afecta a esta propiedad. Las demás casas y la configuración global permanecerán intactas.</p>
+        </div>
+
+        <div class="form-section-title">Elegí qué querés reiniciar para esta casa</div>
+        <div class="reset-option-list">
+          <label class="reset-option-card">
+            <input type="radio" name="reset-mode" value="payments_and_contract" checked>
+            <div>
+              <strong>Pagos, contrato, aumentos y marcadores del calendario (recomendado)</strong>
+              <p class="muted small">Elimina los pagos y recibos de esta propiedad, borra fechas/duración de contrato, día de vencimiento y aumentos programados para limpiar todos sus marcadores en el calendario. Mantiene la casa, el alquiler base y el inquilino.</p>
+            </div>
+          </label>
+
+          <label class="reset-option-card">
+            <input type="radio" name="reset-mode" value="full_vacant">
+            <div>
+              <strong>Ciclo completo + calendario (dejar propiedad Disponible)</strong>
+              <p class="muted small">Limpia pagos, recibos, contrato, aumentos y todos los marcadores del calendario, borra los datos del inquilino y cambia el estado a <em>Disponible</em> para comenzar un alquiler nuevo.</p>
+            </div>
+          </label>
+
+          <label class="reset-option-card">
+            <input type="radio" name="reset-mode" value="payments">
+            <div>
+              <strong>Solo historial de pagos y fechas de pago</strong>
+              <p class="muted small">Elimina únicamente los pagos y recibos registrados de esta propiedad (y sus marcas de pago en el calendario), conservando las fechas de contrato y aumentos programados.</p>
+            </div>
+          </label>
+        </div>
+
+        <label class="reset-extra-check">
+          <input type="checkbox" id="reset-clear-attachments" checked>
+          <span>Eliminar también <strong>garantes y archivos adjuntos</strong> (fotos de garantes e imágenes/PDF del contrato) de esta propiedad</span>
+        </label>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-reset-property">Cancelar</button>
+          <button type="submit" class="btn btn-danger-solid">Confirmar reseteo</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: REGISTRAR / EDITAR PAGO -->
+  <div id="modal-payment" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-payment-title">
+    <div class="modal-backdrop" data-close-modal="modal-payment"></div>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h2 id="modal-payment-title">Registrar pago mensual</h2>
+        <button type="button" class="btn btn-ghost btn-icon-sm" data-close-modal="modal-payment" aria-label="Cerrar">✕</button>
+      </div>
+      <form id="form-payment" class="modal-body">
+        <input type="hidden" id="pay-id">
+
+        <div class="form-grid">
+          <div class="form-field form-field-full">
+            <label for="pay-property">Propiedad *</label>
+            <select id="pay-property" class="input" required></select>
+          </div>
+
+          <div class="form-field">
+            <label for="pay-period">Período abonado (AAAA-MM) *</label>
+            <input type="month" id="pay-period" class="input" required>
+          </div>
+
+          <div class="form-field">
+            <label for="pay-date">Fecha de pago *</label>
+            <input type="date" id="pay-date" class="input" required>
+          </div>
+
+          <div class="form-field">
+            <label for="pay-rent">Monto de alquiler *</label>
+            <input type="number" id="pay-rent" class="input" required min="0" step="0.01" placeholder="0">
+          </div>
+
+          <div class="form-field">
+            <label for="pay-services">Servicios / Expensas</label>
+            <input type="number" id="pay-services" class="input" min="0" step="0.01" value="0">
+          </div>
+
+          <div class="form-field form-field-full">
+            <label for="pay-services-detail">Detalle de servicios / expensas</label>
+            <input type="text" id="pay-services-detail" class="input" placeholder="Ej: Agua, tasa municipal y luz de pasillo">
+          </div>
+
+          <div class="form-field">
+            <label for="pay-other">Otros cargos (+) o descuentos (-)</label>
+            <input type="number" id="pay-other" class="input" step="0.01" value="0">
+          </div>
+
+          <div class="form-field">
+            <label for="pay-other-detail">Concepto de otros / descuentos</label>
+            <input type="text" id="pay-other-detail" class="input" placeholder="Ej: Descuento por arreglo de canilla / Interés mora">
+          </div>
+
+          <div class="form-field">
+            <label for="pay-method">Medio de pago *</label>
+            <select id="pay-method" class="input" required>
+              <option value="Transferencia">Transferencia bancaria</option>
+              <option value="Efectivo">Efectivo</option>
+              <option value="Depósito">Depósito bancario</option>
+              <option value="Billetera virtual">Billetera virtual</option>
+              <option value="Cheque">Cheque</option>
+              <option value="Otro">Otro</option>
+            </select>
+          </div>
+
+          <div class="form-field">
+            <label for="pay-reference">Comprobante / Referencia</label>
+            <input type="text" id="pay-reference" class="input" placeholder="Ej: Transferencia #458912">
+          </div>
+
+          <div class="form-field form-field-full">
+            <label for="pay-notes">Notas para el recibo</label>
+            <textarea id="pay-notes" class="input textarea" rows="2" placeholder="Observaciones adicionales que aparecerán en el recibo"></textarea>
+          </div>
+        </div>
+
+        <div class="payment-total-box">
+          <div>
+            <span class="muted small">Total a cobrar / registrar</span>
+            <div class="payment-total-breakdown" id="pay-breakdown-preview">Alquiler $ 0 + Servicios $ 0</div>
+          </div>
+          <div class="payment-total-amount" id="pay-total-preview">$ 0</div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-payment">Cancelar</button>
+          <button type="submit" class="btn btn-primary" id="btn-save-payment">Guardar y ver recibo</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: VISTA PREVIA DE RECIBO (IMPRIMIR / PDF / WHATSAPP) -->
+  <div id="modal-receipt" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-receipt-title">
+    <div class="modal-backdrop" data-close-modal="modal-receipt"></div>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h2 id="modal-receipt-title">Recibo de pago</h2>
+        <button type="button" class="btn btn-ghost btn-icon-sm" data-close-modal="modal-receipt" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="receipt-preview-container" class="receipt-preview-shell"></div>
+      </div>
+      <div class="modal-footer modal-footer-wrap">
+        <div class="footer-action-group">
+          <button type="button" class="btn btn-back btn-sm" data-close-modal="modal-receipt">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M19 12H5"></path>
+              <polyline points="12 19 5 12 12 5"></polyline>
+            </svg>
+            <span>Volver atrás</span>
+          </button>
+          <a id="btn-receipt-whatsapp" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.49 0 .14 5.35.14 11.92c0 2.1.55 4.15 1.6 5.96L0 24l6.29-1.65a11.89 11.89 0 0 0 5.77 1.47h.01c6.57 0 11.92-5.35 11.92-11.92 0-3.18-1.24-6.18-3.47-8.42zM12.07 21.8h-.01a9.89 9.89 0 0 1-5.04-1.38l-.36-.21-3.73.98 1-3.64-.24-.37a9.87 9.87 0 0 1-1.52-5.26c0-5.45 4.44-9.89 9.9-9.89 2.64 0 5.13 1.03 7 2.9a9.84 9.84 0 0 1 2.89 7c0 5.45-4.44 9.87-9.89 9.87zm5.42-7.4c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.64.07-.3-.15-1.26-.46-2.39-1.48-.88-.79-1.48-1.76-1.65-2.06-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.07-.15-.67-1.61-.92-2.2-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.22 3.08c.15.2 2.1 3.21 5.09 4.5.71.31 1.27.49 1.7.63.71.23 1.36.2 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35z"/></svg>
+            <span>Enviar por WhatsApp</span>
+          </a>
+          <button type="button" class="btn btn-secondary" id="btn-receipt-copy">Copiar texto</button>
+        </div>
+        <div class="footer-action-group">
+          <button type="button" class="btn btn-danger-outline btn-sm" id="btn-receipt-delete" title="Eliminar este pago erróneo">Eliminar pago</button>
+          <button type="button" class="btn btn-primary" id="btn-receipt-print">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            <span>Imprimir / Guardar PDF</span>
+          </button>
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-receipt">Cerrar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CONFIGURACIÓN, RESPALDO Y PIN -->
+  <div id="modal-settings" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-settings-title">
+    <div class="modal-backdrop" data-close-modal="modal-settings"></div>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h2 id="modal-settings-title">Configuración, respaldo y seguridad</h2>
+        <div class="modal-header-actions">
+          <button type="button" class="btn btn-back btn-sm" data-close-modal="modal-settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M19 12H5"></path>
+              <polyline points="12 19 5 12 12 5"></polyline>
+            </svg>
+            <span>Volver atrás</span>
+          </button>
+          <button type="button" class="btn btn-ghost btn-icon-sm" data-close-modal="modal-settings" aria-label="Cerrar">✕</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        <form id="form-settings">
+          <div class="form-section-title">Datos del propietario / administrador (para los recibos)</div>
+          <div class="form-grid">
+            <div class="form-field">
+              <label for="set-landlord-name">Nombre o razón social</label>
+              <input type="text" id="set-landlord-name" class="input" placeholder="Ej: Juan Pérez / Administración Familia">
+            </div>
+            <div class="form-field">
+              <label for="set-landlord-id">DNI / CUIT / Documento</label>
+              <input type="text" id="set-landlord-id" class="input" placeholder="Opcional">
+            </div>
+            <div class="form-field">
+              <label for="set-landlord-phone">Teléfono de contacto</label>
+              <input type="tel" id="set-landlord-phone" class="input" placeholder="Opcional">
+            </div>
+            <div class="form-field">
+              <label for="set-currency">Símbolo de moneda</label>
+              <select id="set-currency" class="input">
+                <option value="$">$ (Pesos / Dólares)</option>
+                <option value="US$">US$ (Dólar estadounidense)</option>
+                <option value="€">€ (Euro)</option>
+                <option value="$U">$U (Peso uruguayo)</option>
+                <option value="S/">S/ (Sol peruano)</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label for="set-receipt-prefix">Prefijo de recibo</label>
+              <input type="text" id="set-receipt-prefix" class="input" maxlength="10" placeholder="REC">
+            </div>
+            <div class="form-field">
+              <label for="set-next-receipt">Próximo número de recibo</label>
+              <input type="number" id="set-next-receipt" class="input" min="1" step="1">
+            </div>
+          </div>
+          <div class="settings-save-row">
+            <button type="submit" class="btn btn-primary">Guardar preferencias</button>
+          </div>
+        </form>
+
+        <hr class="divider">
+
+        <div class="form-section-title">Bloqueo opcional con PIN de 4 dígitos</div>
+        <div class="pin-settings-box">
+          <div class="pin-status-row">
+            <div>
+              <strong id="pin-status-label">PIN desactivado</strong>
+              <p class="muted small" id="pin-status-desc">Podés proteger el acceso local en este dispositivo con un código numérico de 4 dígitos.</p>
+            </div>
+            <button type="button" class="btn btn-danger-outline btn-sm hidden" id="btn-disable-pin">Desactivar PIN</button>
+          </div>
+          <form id="form-pin" class="pin-form-inline">
+            <input type="password" id="pin-new-input" class="input pin-input-sm" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="Nuevo PIN (4 dígitos)" autocomplete="off">
+            <input type="password" id="pin-confirm-input" class="input pin-input-sm" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="Repetir PIN" autocomplete="off">
+            <button type="submit" class="btn btn-secondary" id="btn-save-pin">Activar PIN</button>
+          </form>
+        </div>
+
+        <hr class="divider">
+
+        <div class="form-section-title">Respaldo y datos (JSON)</div>
+        <div class="backup-actions">
+          <button type="button" class="btn btn-secondary" id="btn-export-json">
+            Exportar respaldo (.json)
+          </button>
+          <label class="btn btn-secondary file-btn">
+            <span>Importar respaldo (.json)</span>
+            <input type="file" id="input-import-json" accept="application/json,.json" hidden>
+          </label>
+          <button type="button" class="btn btn-ghost" id="btn-load-demo">
+            Cargar datos de ejemplo
+          </button>
+          <button type="button" class="btn btn-danger-outline" id="btn-reset-all">
+            Borrar todos los datos
+          </button>
+        </div>
+        <p class="muted small mt-8">
+          Consejo: descargá un respaldo JSON periódicamente para conservar una copia de seguridad o pasar tus datos a otro dispositivo.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: INQUILINO (ALTA / EDICIÓN) -->
+  <div id="modal-tenant" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-tenant-title">
+    <div class="modal-backdrop" data-close-modal="modal-tenant"></div>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h2 id="modal-tenant-title">Nuevo inquilino</h2>
+        <button type="button" class="btn btn-ghost btn-icon-sm" data-close-modal="modal-tenant" aria-label="Cerrar">✕</button>
+      </div>
+      <form id="form-tenant" class="modal-body">
+        <input type="hidden" id="ten-id">
+        <div class="form-section-title">Datos personales y contacto</div>
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="ten-name">Nombre y apellido *</label>
+            <input type="text" id="ten-name" class="input" required placeholder="Ej: María Laura González">
+          </div>
+          <div class="form-field">
+            <label for="ten-id-number">DNI / CUIL / Documento</label>
+            <input type="text" id="ten-id-number" class="input" placeholder="Ej: 32.450.112">
+          </div>
+          <div class="form-field">
+            <label for="ten-phone">Teléfono / WhatsApp</label>
+            <input type="tel" id="ten-phone" class="input" placeholder="Ej: +54 9 11 5555-1234">
+          </div>
+          <div class="form-field">
+            <label for="ten-email">Email</label>
+            <input type="email" id="ten-email" class="input" placeholder="Opcional">
+          </div>
+          <div class="form-field form-field-full">
+            <label for="ten-emergency">Contacto de emergencia</label>
+            <input type="text" id="ten-emergency" class="input" placeholder="Ej: Juan González (Hermano) · +54 9 11 4000-1234">
+          </div>
+          <div class="form-field form-field-full">
+            <label for="ten-assign-property">Asignar a una propiedad (opcional)</label>
+            <select id="ten-assign-property" class="input">
+              <option value="">— No cambiar / sin asignación directa —</option>
+            </select>
+            <span class="field-hint">Vincula automáticamente a este inquilino con la casa seleccionada.</span>
+          </div>
+          <div class="form-field form-field-full">
+            <label for="ten-notes">Notas y observaciones</label>
+            <textarea id="ten-notes" class="input textarea" rows="2" placeholder="Ej: Datos laborales, horario preferido de contacto o acuerdos particulares."></textarea>
+          </div>
+        </div>
+
+        <div class="form-section-title">Archivos y documentos del inquilino</div>
+        <div class="attachments-upload-box">
+          <div class="attachments-upload-bar">
+            <label class="btn btn-secondary btn-sm file-btn">
+              <span>+ Adjuntar fotos o PDF (DNI, recibos de sueldo, constancias)</span>
+              <input type="file" id="input-tenant-files" accept="image/jpeg,image/png,image/webp,application/pdf" multiple hidden>
+            </label>
+            <span class="field-hint">JPG, PNG, WEBP o PDF (máx. 1,5 MB para PDF).</span>
+          </div>
+          <div id="ten-attachments-list" class="attachments-grid"></div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-tenant">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar inquilino</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: FICHA DE INQUILINO -->
+  <div id="modal-tenant-details" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-tenant-details-title">
+    <div class="modal-backdrop" data-close-modal="modal-tenant-details"></div>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h2 id="modal-tenant-details-title">Ficha de inquilino</h2>
+        <div class="modal-header-actions">
+          <button type="button" class="btn btn-back btn-sm" data-close-modal="modal-tenant-details">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M19 12H5"></path>
+              <polyline points="12 19 5 12 12 5"></polyline>
+            </svg>
+            <span>Volver atrás</span>
+          </button>
+          <button type="button" class="btn btn-ghost btn-icon-sm" data-close-modal="modal-tenant-details" aria-label="Cerrar">✕</button>
+        </div>
+      </div>
+      <div id="tenant-details-body" class="modal-body"></div>
+      <div class="modal-footer modal-footer-wrap">
+        <div class="footer-action-group">
+          <button type="button" class="btn btn-secondary" id="btn-tenant-details-edit">Editar inquilino / archivos</button>
+          <button type="button" class="btn btn-danger-outline" id="btn-tenant-details-delete">Eliminar inquilino</button>
+        </div>
+        <button type="button" class="btn btn-ghost" data-close-modal="modal-tenant-details">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: FICHA DE PROPIEDAD, GARANTES Y CONTRATO -->
+  <div id="modal-property-details" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-property-details-title">
+    <div class="modal-backdrop" data-close-modal="modal-property-details"></div>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h2 id="modal-property-details-title">Ficha de propiedad</h2>
+        <div class="modal-header-actions">
+          <button type="button" class="btn btn-back btn-sm" data-close-modal="modal-property-details">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M19 12H5"></path>
+              <polyline points="12 19 5 12 12 5"></polyline>
+            </svg>
+            <span>Volver atrás</span>
+          </button>
+          <button type="button" class="btn btn-ghost btn-icon-sm" data-close-modal="modal-property-details" aria-label="Cerrar">✕</button>
+        </div>
+      </div>
+      <div id="property-details-body" class="modal-body"></div>
+      <div class="modal-footer modal-footer-wrap">
+        <div class="footer-action-group">
+          <button type="button" class="btn btn-secondary" id="btn-details-edit">Editar propiedad / adjuntos</button>
+          <button type="button" class="btn btn-primary" id="btn-details-pay">Registrar pago</button>
+        </div>
+        <button type="button" class="btn btn-ghost" data-close-modal="modal-property-details">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: VISOR AMPLIADO DE IMAGEN / DOCUMENTO -->
+  <div id="modal-attachment-preview" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-attachment-title">
+    <div class="modal-backdrop" data-close-modal="modal-attachment-preview"></div>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h2 id="modal-attachment-title">Vista previa de documento</h2>
+        <div class="modal-header-actions">
+          <button type="button" class="btn btn-back btn-sm" data-close-modal="modal-attachment-preview">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M19 12H5"></path>
+              <polyline points="12 19 5 12 12 5"></polyline>
+            </svg>
+            <span>Volver atrás</span>
+          </button>
+          <button type="button" class="btn btn-ghost btn-icon-sm" data-close-modal="modal-attachment-preview" aria-label="Cerrar">✕</button>
+        </div>
+      </div>
+      <div id="attachment-preview-body" class="modal-body attachment-preview-body"></div>
+      <div class="modal-footer modal-footer-wrap">
+        <span id="attachment-preview-meta" class="muted small"></span>
+        <div class="footer-action-group">
+          <a id="btn-attachment-download" href="#" download class="btn btn-primary btn-sm">Descargar archivo</a>
+          <button type="button" class="btn btn-ghost btn-sm" data-close-modal="modal-attachment-preview">Cerrar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONTENEDOR EXCLUSIVO PARA IMPRESIÓN / PDF -->
+  <div id="print-receipt-area" class="print-only" aria-hidden="true"></div>
+
+  <!-- BOTÓN FLOTANTE SUBIR AL INICIO -->
+  <button type="button" class="btn-scroll-top hidden" id="btn-scroll-top" title="Subir al inicio" aria-label="Subir al inicio">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 19V5"></path>
+      <polyline points="5 12 12 5 19 12"></polyline>
+    </svg>
+    <span>Inicio</span>
+  </button>
+
+  <!-- NOTIFICACIONES TOAST -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="js/storage.js"></script>
+  <script src="js/properties.js"></script>
+  <script src="js/receipts.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
