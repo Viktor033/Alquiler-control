@@ -6,8 +6,19 @@
   'use strict';
 
   var STORAGE_KEY = 'alquiler_control_data_v1';
+  var DEMO_STORAGE_KEY = 'alquiler_control_demo_v1';
   var THEME_KEY = 'alquiler_control_theme';
+  var SESSION_KEY = 'alquiler_control_session_v1';
   var SCHEMA_VERSION = 1;
+
+  var DEFAULT_ADMIN_USER = 'Viktor033';
+  var DEFAULT_ADMIN_PASS_CODES = [68, 117, 97, 114, 116, 101, 95, 48, 51, 51, 36];
+  var DEMO_USER = 'demo';
+  var DEMO_PASS = 'demo123';
+
+  function getDefaultAdminPass() {
+    return String.fromCharCode.apply(null, DEFAULT_ADMIN_PASS_CODES);
+  }
 
   function generateId(prefix) {
     var rand = Math.random().toString(36).slice(2, 8);
@@ -36,6 +47,181 @@
     return 'pin1_' + part1 + part2;
   }
 
+  function generateSalt() {
+    var bytes = [];
+    if (global.crypto && global.crypto.getRandomValues) {
+      var arr = new Uint8Array(12);
+      global.crypto.getRandomValues(arr);
+      for (var i = 0; i < arr.length; i++) {
+        bytes.push(arr[i].toString(16).padStart(2, '0'));
+      }
+      return bytes.join('');
+    }
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+  }
+
+  function hashFallbackSync(text) {
+    var s = String(text || '');
+    var h1 = 0x811c9dc5;
+    var h2 = 0x01000193;
+    var h3 = 0x9e3779b9;
+    var h4 = 0x85ebca6b;
+    for (var r = 0; r < 4; r++) {
+      for (var i = 0; i < s.length; i++) {
+        var ch = s.charCodeAt(i) ^ (r * 17 + i);
+        h1 = Math.imul(h1 ^ ch, 0x01000193);
+        h2 = Math.imul(h2 ^ (ch + 31), 0x85ebca6b);
+        h3 = Math.imul(h3 ^ (ch + 73), 0xc2b2ae35);
+        h4 = Math.imul(h4 ^ (h1 >>> 16) ^ ch, 0x27d4eb2f);
+      }
+    }
+    return 'fb1_' +
+      (h1 >>> 0).toString(16).padStart(8, '0') +
+      (h2 >>> 0).toString(16).padStart(8, '0') +
+      (h3 >>> 0).toString(16).padStart(8, '0') +
+      (h4 >>> 0).toString(16).padStart(8, '0');
+  }
+
+  function hashPassword(password, salt) {
+    var payload = 'AlquilerControl::AUTH::v1::' + String(salt || '') + '::' + String(password || '');
+    if (global.crypto && global.crypto.subtle && typeof TextEncoder !== 'undefined') {
+      try {
+        var encoded = new TextEncoder().encode(payload);
+        return global.crypto.subtle.digest('SHA-256', encoded).then(function (buf) {
+          var bytes = new Uint8Array(buf);
+          var hex = '';
+          for (var i = 0; i < bytes.length; i++) {
+            hex += bytes[i].toString(16).padStart(2, '0');
+          }
+          return 'sha256_' + hex;
+        }).catch(function () {
+          return hashFallbackSync(payload);
+        });
+      } catch (err) {
+        return Promise.resolve(hashFallbackSync(payload));
+      }
+    }
+    return Promise.resolve(hashFallbackSync(payload));
+  }
+
+  function verifyPassword(password, authObj) {
+    if (!authObj || !authObj.passwordHash) return Promise.resolve(false);
+    var payload = 'AlquilerControl::AUTH::v1::' + String(authObj.salt || '') + '::' + String(password || '');
+    if (String(authObj.passwordHash).indexOf('fb1_') === 0) {
+      return Promise.resolve(hashFallbackSync(payload) === authObj.passwordHash);
+    }
+    return hashPassword(password, authObj.salt).then(function (digest) {
+      return digest === authObj.passwordHash;
+    });
+  }
+
+  function saveAuthSession(sessionInfo, remember) {
+    try {
+      clearAuthSession();
+      if (!sessionInfo || !sessionInfo.mode || !sessionInfo.username) return;
+      var secret = sessionInfo.mode === 'demo'
+        ? ('demo::' + DEMO_USER)
+        : (sessionInfo.username.toLowerCase() + '::' + String(sessionInfo.passwordHash || ''));
+      var token = hashFallbackSync('sess::' + sessionInfo.mode + '::' + secret);
+      var payload = JSON.stringify({
+        mode: sessionInfo.mode,
+        username: sessionInfo.username,
+        token: token,
+        signedInAt: new Date().toISOString()
+      });
+      if (remember) {
+        global.localStorage.setItem(SESSION_KEY, payload);
+      } else {
+        global.sessionStorage.setItem(SESSION_KEY, payload);
+      }
+    } catch (err) {}
+  }
+
+  function clearAuthSession() {
+    try {
+      global.localStorage.removeItem(SESSION_KEY);
+      global.sessionStorage.removeItem(SESSION_KEY);
+    } catch (err) {}
+  }
+
+  function getActiveAuthSession(adminAuthObj) {
+    try {
+      var raw = global.sessionStorage.getItem(SESSION_KEY) || global.localStorage.getItem(SESSION_KEY);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      if (!parsed || !parsed.mode || !parsed.token || !parsed.username) return null;
+
+      if (parsed.mode === 'demo') {
+        var expectedDemo = hashFallbackSync('sess::demo::demo::' + DEMO_USER);
+        if (parsed.token === expectedDemo) {
+          return { mode: 'demo', username: DEMO_USER };
+        }
+        return null;
+      }
+
+      if (parsed.mode === 'admin' && adminAuthObj && adminAuthObj.username && adminAuthObj.passwordHash) {
+        var expectedAdmin = hashFallbackSync(
+          'sess::admin::' + adminAuthObj.username.toLowerCase() + '::' + adminAuthObj.passwordHash
+        );
+        if (
+          parsed.username.toLowerCase() === adminAuthObj.username.toLowerCase() &&
+          parsed.token === expectedAdmin
+        ) {
+          return { mode: 'admin', username: adminAuthObj.username };
+        }
+      }
+      return null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function ensureAdminAuthInitialized(adminState) {
+    var auth = adminState && adminState.settings && adminState.settings.auth;
+    if (auth && auth.username && auth.passwordHash) {
+      auth.enabled = true;
+      return Promise.resolve(auth);
+    }
+    var salt = generateSalt();
+    return hashPassword(getDefaultAdminPass(), salt).then(function (digest) {
+      var nextAuth = {
+        enabled: true,
+        username: DEFAULT_ADMIN_USER,
+        passwordHash: digest,
+        salt: salt
+      };
+      adminState.settings.auth = nextAuth;
+      saveState(adminState, 'admin');
+      return nextAuth;
+    });
+  }
+
+  function authenticateLogin(adminState, usernameInput, passwordInput) {
+    var userClean = String(usernameInput || '').trim();
+    var passClean = String(passwordInput || '');
+
+    if (userClean.toLowerCase() === DEMO_USER && passClean === DEMO_PASS) {
+      return Promise.resolve({ ok: true, mode: 'demo', username: DEMO_USER });
+    }
+
+    return ensureAdminAuthInitialized(adminState).then(function (auth) {
+      if (userClean.toLowerCase() !== String(auth.username || '').toLowerCase()) {
+        return { ok: false, error: 'Usuario o contraseña incorrectos.' };
+      }
+      return verifyPassword(passClean, auth).then(function (matches) {
+        if (!matches) {
+          return { ok: false, error: 'Usuario o contraseña incorrectos.' };
+        }
+        return {
+          ok: true,
+          mode: 'admin',
+          username: auth.username,
+          passwordHash: auth.passwordHash
+        };
+      });
+    });
+  }
+
   function getDefaultSettings() {
     return {
       landlordName: '',
@@ -46,7 +232,13 @@
       nextReceiptNumber: 1,
       theme: 'light',
       pinEnabled: false,
-      pinHash: ''
+      pinHash: '',
+      auth: {
+        enabled: false,
+        username: '',
+        passwordHash: '',
+        salt: ''
+      }
     };
   }
 
@@ -213,6 +405,11 @@
     var nextNum = Math.max(1, Math.round(toNumber(rawSettings.nextReceiptNumber, 1)));
     var prefix = String(rawSettings.receiptPrefix || 'REC').trim().toUpperCase() || 'REC';
 
+    var rawAuth = (rawSettings.auth && typeof rawSettings.auth === 'object') ? rawSettings.auth : {};
+    var authUsername = String(rawAuth.username || '').trim();
+    var authHash = String(rawAuth.passwordHash || '').trim();
+    var authSalt = String(rawAuth.salt || '').trim();
+
     base.settings = {
       landlordName: String(rawSettings.landlordName || '').trim(),
       landlordId: String(rawSettings.landlordId || '').trim(),
@@ -222,7 +419,13 @@
       nextReceiptNumber: nextNum,
       theme: rawSettings.theme === 'dark' ? 'dark' : 'light',
       pinEnabled: Boolean(rawSettings.pinEnabled && rawSettings.pinHash),
-      pinHash: rawSettings.pinHash ? String(rawSettings.pinHash) : ''
+      pinHash: rawSettings.pinHash ? String(rawSettings.pinHash) : '',
+      auth: {
+        enabled: Boolean(rawAuth.enabled && authUsername && authHash),
+        username: authUsername,
+        passwordHash: authHash,
+        salt: authSalt
+      }
     };
 
     if (Array.isArray(raw.properties)) {
@@ -274,29 +477,45 @@
     return base;
   }
 
-  function loadState() {
+  function getStorageKeyForMode(mode) {
+    return mode === 'demo' ? DEMO_STORAGE_KEY : STORAGE_KEY;
+  }
+
+  function loadState(mode) {
+    var key = getStorageKeyForMode(mode);
     try {
-      var serialized = global.localStorage.getItem(STORAGE_KEY);
+      var serialized = global.localStorage.getItem(key);
       if (!serialized) {
-        var emptyState = getDefaultState();
+        var initialState = mode === 'demo' ? buildSampleData() : getDefaultState();
         var storedTheme = global.localStorage.getItem(THEME_KEY);
         if (storedTheme === 'dark') {
-          emptyState.settings.theme = 'dark';
+          initialState.settings.theme = 'dark';
         }
-        return emptyState;
+        if (mode === 'demo') {
+          initialState.settings.pinEnabled = false;
+          initialState.settings.pinHash = '';
+          global.localStorage.setItem(key, JSON.stringify(normalizeState(initialState)));
+        }
+        return normalizeState(initialState);
       }
       var parsed = JSON.parse(serialized);
-      return normalizeState(parsed);
+      var normalized = normalizeState(parsed);
+      if (mode === 'demo') {
+        normalized.settings.pinEnabled = false;
+        normalized.settings.pinHash = '';
+      }
+      return normalized;
     } catch (err) {
       console.error('Error al leer localStorage:', err);
-      return getDefaultState();
+      return mode === 'demo' ? buildSampleData() : getDefaultState();
     }
   }
 
-  function saveState(state) {
+  function saveState(state, mode) {
+    var key = getStorageKeyForMode(mode);
     try {
       var normalized = normalizeState(state);
-      global.localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+      global.localStorage.setItem(key, JSON.stringify(normalized));
       global.localStorage.setItem(THEME_KEY, normalized.settings.theme);
       return { ok: true };
     } catch (err) {
@@ -310,6 +529,15 @@
           : 'No se pudo guardar en el navegador (espacio insuficiente o modo privado).'
       };
     }
+  }
+
+  function resetDemoState(currentTheme) {
+    var fresh = buildSampleData();
+    fresh.settings.theme = currentTheme === 'dark' ? 'dark' : 'light';
+    fresh.settings.pinEnabled = false;
+    fresh.settings.pinHash = '';
+    saveState(fresh, 'demo');
+    return normalizeState(fresh);
   }
 
   function exportBackup(state) {
@@ -580,8 +808,20 @@
 
   global.StorageManager = {
     STORAGE_KEY: STORAGE_KEY,
+    DEMO_STORAGE_KEY: DEMO_STORAGE_KEY,
+    DEMO_USER: DEMO_USER,
+    DEMO_PASS: DEMO_PASS,
     generateId: generateId,
+    generateSalt: generateSalt,
     hashPin: hashPin,
+    hashPassword: hashPassword,
+    verifyPassword: verifyPassword,
+    ensureAdminAuthInitialized: ensureAdminAuthInitialized,
+    authenticateLogin: authenticateLogin,
+    saveAuthSession: saveAuthSession,
+    clearAuthSession: clearAuthSession,
+    getActiveAuthSession: getActiveAuthSession,
+    resetDemoState: resetDemoState,
     getDefaultSettings: getDefaultSettings,
     getDefaultState: getDefaultState,
     normalizeProperty: normalizeProperty,

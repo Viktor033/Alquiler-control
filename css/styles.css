@@ -2463,6 +2463,243 @@ svg {
 }
 
 /* ==========================================================================
+   Pantalla de Inicio de Sesión (Admin / Modo Prueba Demo) & Banner Demo
+   ========================================================================== */
+
+.auth-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  background: var(--pin-overlay-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px 14px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 440px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 24px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.36);
+  margin: auto;
+}
+
+.auth-card.shake {
+  animation: shake 0.35s ease;
+}
+
+.auth-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.auth-brand h1 {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.auth-brand p {
+  margin: 2px 0 0;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.auth-password-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.auth-password-wrap .input {
+  padding-right: 42px;
+}
+
+.auth-pass-toggle {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.auth-remember-row {
+  margin-top: 2px;
+}
+
+.auth-error {
+  min-height: 18px;
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--rose);
+}
+
+.auth-submit-btn {
+  width: 100%;
+  min-height: 44px;
+  font-size: 0.94rem;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.auth-demo-box {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.auth-demo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.auth-demo-head strong {
+  font-size: 0.9rem;
+}
+
+.auth-demo-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: var(--sky-soft);
+  color: var(--sky);
+  border: 1px solid var(--sky-border);
+}
+
+.auth-demo-box p {
+  margin: 0;
+  line-height: 1.4;
+}
+
+.auth-demo-creds {
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.auth-demo-creds code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 700;
+  color: var(--primary-accent);
+}
+
+.auth-demo-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.auth-demo-btn {
+  width: 100%;
+  min-height: 42px;
+}
+
+.auth-footnote {
+  margin: 14px 0 0;
+  font-size: 0.73rem;
+  text-align: center;
+  line-height: 1.4;
+}
+
+.demo-banner {
+  background: var(--sky-soft);
+  border-bottom: 1px solid var(--sky-border);
+  color: var(--sky-ink);
+  padding: 10px 0;
+  font-size: 0.84rem;
+}
+
+.demo-banner-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.demo-banner-text {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.demo-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  background: var(--sky);
+  color: #ffffff;
+}
+
+.demo-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn-logout {
+  padding: 8px 12px;
+  font-size: 0.84rem;
+}
+
+/* ==========================================================================
    Pantalla de PIN Lock
    ========================================================================== */
 
@@ -2751,12 +2988,40 @@ svg {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 6px;
+    flex-wrap: wrap;
   }
 
   .topbar-utility-group .btn-theme-toggle {
-    flex: 1;
+    flex: 1 1 auto;
     min-height: 40px;
+  }
+
+  .topbar-utility-group .btn-logout {
+    flex: 1 1 auto;
+    min-height: 40px;
+    padding: 8px 10px;
+  }
+
+  .auth-card {
+    padding: 18px 16px;
+    border-radius: 16px;
+  }
+
+  .demo-banner-inner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .demo-banner-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .demo-banner-actions .btn {
+    width: 100%;
   }
 
   .topbar-utility-group .btn-icon {
@@ -3329,7 +3594,9 @@ svg {
   }
 
   #app-shell,
+  #auth-login-screen,
   #pin-lock-screen,
+  #demo-mode-banner,
   .modal,
   .btn-scroll-top,
   .toast-container {

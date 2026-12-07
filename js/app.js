@@ -10,9 +10,11 @@
   var Receipts = global.ReceiptsManager;
   var esc = Receipts.escapeHtml;
 
-  var state = Storage.loadState();
+  var state = Storage.getDefaultState();
 
   var ui = {
+    authMode: null, // 'admin' | 'demo' | null
+    authUser: '',
     selectedPeriod: Properties.getCurrentPeriod(),
     selectedCalendarDate: Properties.getTodayISO(),
     selectedPropertyId: 'all',
@@ -48,8 +50,13 @@
      Utilidades de UI (Toast, Modales, Persistencia)
      ------------------------------------------------------------------------ */
 
+  function isDemoMode() {
+    return ui.authMode === 'demo';
+  }
+
   function persist() {
-    var result = Storage.saveState(state);
+    if (!ui.authMode) return false;
+    var result = Storage.saveState(state, ui.authMode);
     if (!result.ok) {
       showToast(result.error, 'error');
       return false;
@@ -367,7 +374,7 @@
     var btn = document.getElementById('btn-scroll-top');
     if (!btn) return;
     var scrolled = (window.scrollY || document.documentElement.scrollTop || 0) > 260;
-    btn.classList.toggle('hidden', !scrolled || ui.isLocked);
+    btn.classList.toggle('hidden', !scrolled || ui.isLocked || !ui.authMode);
   }
 
   function goBack() {
@@ -419,15 +426,16 @@
       metaTheme.setAttribute('content', isDark ? '#0b1120' : '#0f766e');
     }
 
-    var btn = document.getElementById('btn-toggle-theme');
-    if (btn) {
+    ['btn-toggle-theme', 'btn-login-theme'].forEach(function (btnId) {
+      var btn = document.getElementById(btnId);
+      if (!btn) return;
       btn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
       btn.setAttribute('title', isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro');
       var moonIcon = btn.querySelector('.icon-moon');
       var sunIcon = btn.querySelector('.icon-sun');
       if (moonIcon) moonIcon.classList.toggle('hidden', isDark);
       if (sunIcon) sunIcon.classList.toggle('hidden', !isDark);
-    }
+    });
 
     var label = document.getElementById('theme-toggle-label');
     if (label) {
@@ -436,9 +444,212 @@
   }
 
   function toggleTheme() {
-    state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark';
+    var nextTheme = (document.documentElement.getAttribute('data-theme') === 'dark') ? 'light' : 'dark';
+    state.settings.theme = nextTheme;
+    applyTheme(nextTheme);
+    try {
+      global.localStorage.setItem('alquiler_control_theme', nextTheme);
+    } catch (e) {}
+    if (ui.authMode) {
+      persist();
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Inicio de Sesión Dual (Administrador / Modo Prueba Demo) y Cierre
+     ------------------------------------------------------------------------ */
+
+  function showLoginScreen() {
+    closeAllModals();
+    ui.authMode = null;
+    ui.authUser = '';
+    ui.isLocked = false;
+    state = Storage.getDefaultState();
+
+    document.getElementById('app-shell').classList.add('hidden');
+    document.getElementById('pin-lock-screen').classList.add('hidden');
+    document.getElementById('demo-mode-banner').classList.add('hidden');
+    document.getElementById('auth-login-screen').classList.remove('hidden');
+
+    var userEl = document.getElementById('login-username');
+    var passEl = document.getElementById('login-password');
+    var errEl = document.getElementById('login-error-msg');
+    if (userEl) userEl.value = '';
+    if (passEl) {
+      passEl.value = '';
+      passEl.type = 'password';
+    }
+    if (errEl) errEl.textContent = '';
+
+    updateScrollTopButton();
+    if (userEl) userEl.focus();
+  }
+
+  function enterSession(mode, username) {
+    ui.authMode = mode === 'demo' ? 'demo' : 'admin';
+    ui.authUser = username || (ui.authMode === 'demo' ? Storage.DEMO_USER : 'Administrador');
+    ui.selectedPeriod = Properties.getCurrentPeriod();
+    ui.selectedCalendarDate = Properties.getTodayISO();
+    ui.selectedPropertyId = 'all';
+    ui.selectedStatus = 'all';
+    ui.activeTab = 'properties';
+    ui.navHistory = [];
+
+    state = Storage.loadState(ui.authMode);
+
+    var storedTheme = null;
+    try { storedTheme = global.localStorage.getItem('alquiler_control_theme'); } catch (e) {}
+    if (storedTheme === 'dark' || storedTheme === 'light') {
+      state.settings.theme = storedTheme;
+    }
     applyTheme(state.settings.theme);
-    persist();
+
+    document.getElementById('auth-login-screen').classList.add('hidden');
+    document.getElementById('demo-mode-banner').classList.toggle('hidden', !isDemoMode());
+
+    if (ui.authMode === 'admin' && state.settings.pinEnabled && state.settings.pinHash) {
+      lockApp();
+    } else {
+      ui.isLocked = false;
+      document.getElementById('pin-lock-screen').classList.add('hidden');
+      document.getElementById('app-shell').classList.remove('hidden');
+      renderAll();
+      updateScrollTopButton();
+    }
+  }
+
+  function logoutSession() {
+    Storage.clearAuthSession();
+    showLoginScreen();
+    showToast('Sesión cerrada correctamente.', 'success');
+  }
+
+  function handleLoginSubmit(e) {
+    e.preventDefault();
+    var userInput = document.getElementById('login-username').value.trim();
+    var passInput = document.getElementById('login-password').value;
+    var remember = document.getElementById('login-remember').checked;
+    var errEl = document.getElementById('login-error-msg');
+
+    if (!userInput || !passInput) {
+      errEl.textContent = 'Ingresá usuario y contraseña para continuar.';
+      return;
+    }
+
+    errEl.textContent = '';
+    var adminState = Storage.loadState('admin');
+
+    Storage.authenticateLogin(adminState, userInput, passInput).then(function (res) {
+      if (!res.ok) {
+        errEl.textContent = res.error || 'Usuario o contraseña incorrectos.';
+        var card = document.querySelector('#auth-login-screen .auth-card');
+        if (card) {
+          card.classList.remove('shake');
+          void card.offsetWidth;
+          card.classList.add('shake');
+        }
+        return;
+      }
+
+      Storage.saveAuthSession(res, remember);
+      enterSession(res.mode, res.username);
+      showToast(
+        res.mode === 'demo'
+          ? 'Ingresaste en Modo Prueba (Demo) con datos aislados.'
+          : 'Bienvenido, ' + res.username + ' (Administrador).',
+        'success'
+      );
+    });
+  }
+
+  function handleEnterDemoMode() {
+    var remember = document.getElementById('login-remember').checked;
+    Storage.saveAuthSession({ mode: 'demo', username: Storage.DEMO_USER }, remember);
+    enterSession('demo', Storage.DEMO_USER);
+    showToast('Modo Prueba (Demo) activado con datos de ejemplo aislados.', 'success');
+  }
+
+  function handleResetDemoWorkspace() {
+    if (!isDemoMode()) return;
+    var ok = window.confirm('¿Restaurar los datos de ejemplo del Modo Prueba (Demo) a su estado inicial?');
+    if (!ok) return;
+    state = Storage.resetDemoState(state.settings.theme);
+    ui.selectedPeriod = Properties.getCurrentPeriod();
+    ui.selectedCalendarDate = Properties.getTodayISO();
+    ui.selectedPropertyId = 'all';
+    ui.selectedStatus = 'all';
+    ui.navHistory = [];
+    renderAll();
+    showToast('Datos de demostración restaurados.', 'success');
+  }
+
+  function handleAuthCredentialsSubmit(e) {
+    e.preventDefault();
+    if (isDemoMode()) {
+      showToast('Esta acción solo está disponible en la cuenta Administrador.', 'error');
+      return;
+    }
+
+    var newUsername = document.getElementById('auth-edit-username').value.trim();
+    var currentPass = document.getElementById('auth-edit-current-pass').value;
+    var newPass = document.getElementById('auth-edit-new-pass').value;
+    var confirmPass = document.getElementById('auth-edit-confirm-pass').value;
+
+    if (!newUsername || newUsername.length < 3) {
+      showToast('El usuario debe tener al menos 3 caracteres.', 'error');
+      return;
+    }
+    if (newUsername.toLowerCase() === Storage.DEMO_USER) {
+      showToast('El nombre de usuario "demo" está reservado para el Modo Prueba.', 'error');
+      return;
+    }
+    if (!currentPass) {
+      showToast('Ingresá tu contraseña actual para confirmar los cambios.', 'error');
+      return;
+    }
+    if (newPass && newPass.length < 4) {
+      showToast('La nueva contraseña debe tener al menos 4 caracteres.', 'error');
+      return;
+    }
+    if (newPass !== confirmPass) {
+      showToast('Las nuevas contraseñas no coinciden.', 'error');
+      return;
+    }
+
+    Storage.ensureAdminAuthInitialized(state).then(function (currentAuth) {
+      return Storage.verifyPassword(currentPass, currentAuth).then(function (valid) {
+        if (!valid) {
+          showToast('La contraseña actual es incorrecta.', 'error');
+          return;
+        }
+
+        var passwordToHash = newPass || currentPass;
+        var newSalt = Storage.generateSalt();
+        return Storage.hashPassword(passwordToHash, newSalt).then(function (digest) {
+          state.settings.auth = {
+            enabled: true,
+            username: newUsername,
+            passwordHash: digest,
+            salt: newSalt
+          };
+          ui.authUser = newUsername;
+          persist();
+          var persistedInLocal = Boolean(global.localStorage.getItem('alquiler_control_session_v1'));
+          Storage.saveAuthSession({
+            mode: 'admin',
+            username: newUsername,
+            passwordHash: digest
+          }, persistedInLocal);
+
+          document.getElementById('auth-edit-current-pass').value = '';
+          document.getElementById('auth-edit-new-pass').value = '';
+          document.getElementById('auth-edit-confirm-pass').value = '';
+          renderHeaderMeta();
+          document.getElementById('auth-status-label').textContent = 'Cuenta activa: ' + newUsername + ' (Administrador)';
+          showToast('Credenciales de administrador actualizadas.', 'success');
+        });
+      });
+    });
   }
 
   /* ------------------------------------------------------------------------
@@ -449,12 +660,21 @@
     applyTheme(state.settings.theme);
 
     var subtitle = document.getElementById('landlord-subtitle');
-    subtitle.textContent = state.settings.landlordName
-      ? state.settings.landlordName
-      : 'Gestión de alquileres multipropiedad';
+    if (isDemoMode()) {
+      subtitle.textContent = 'Modo Prueba (Demo) · Datos de ejemplo aislados';
+    } else {
+      subtitle.textContent = state.settings.landlordName
+        ? state.settings.landlordName + ' · ' + (ui.authUser || 'Admin')
+        : 'Administrador · ' + (ui.authUser || 'Viktor033');
+    }
 
     var lockBtn = document.getElementById('btn-lock-now');
-    lockBtn.classList.toggle('hidden', !(state.settings.pinEnabled && state.settings.pinHash));
+    lockBtn.classList.toggle('hidden', isDemoMode() || !(state.settings.pinEnabled && state.settings.pinHash));
+
+    var quickExportBtn = document.getElementById('btn-quick-export');
+    if (quickExportBtn) {
+      quickExportBtn.classList.toggle('hidden', isDemoMode());
+    }
   }
 
   function renderPropertyFilterSelect() {
@@ -2349,6 +2569,25 @@
     document.getElementById('set-currency').value = state.settings.currencySymbol || '$';
     document.getElementById('set-receipt-prefix').value = state.settings.receiptPrefix || 'REC';
     document.getElementById('set-next-receipt').value = state.settings.nextReceiptNumber || 1;
+
+    var demo = isDemoMode();
+    document.getElementById('settings-demo-notice').classList.toggle('hidden', !demo);
+    document.getElementById('settings-auth-section').classList.toggle('hidden', demo);
+    document.getElementById('settings-pin-section').classList.toggle('hidden', demo);
+    document.getElementById('btn-export-json').classList.toggle('hidden', demo);
+    document.getElementById('label-import-json').classList.toggle('hidden', demo);
+    document.getElementById('btn-reset-all').classList.toggle('hidden', demo);
+
+    if (!demo) {
+      var auth = state.settings.auth || {};
+      document.getElementById('auth-status-label').textContent =
+        'Cuenta activa: ' + (auth.username || ui.authUser || 'Viktor033') + ' (Administrador)';
+      document.getElementById('auth-edit-username').value = auth.username || ui.authUser || 'Viktor033';
+      document.getElementById('auth-edit-current-pass').value = '';
+      document.getElementById('auth-edit-new-pass').value = '';
+      document.getElementById('auth-edit-confirm-pass').value = '';
+    }
+
     renderPinSettingsUI();
     openModal('modal-settings');
   }
@@ -2372,6 +2611,10 @@
 
   function handlePinSubmit(e) {
     e.preventDefault();
+    if (isDemoMode()) {
+      showToast('El bloqueo por PIN solo está disponible en modo Administrador.', 'error');
+      return;
+    }
     var pin1 = document.getElementById('pin-new-input').value.trim();
     var pin2 = document.getElementById('pin-confirm-input').value.trim();
 
@@ -2393,6 +2636,7 @@
   }
 
   function handleDisablePin() {
+    if (isDemoMode()) return;
     var ok = window.confirm('¿Desactivar el bloqueo con PIN en este dispositivo?');
     if (!ok) return;
     state.settings.pinEnabled = false;
@@ -2407,6 +2651,10 @@
     var file = e.target.files && e.target.files[0];
     e.target.value = '';
     if (!file) return;
+    if (isDemoMode()) {
+      showToast('La importación de respaldos está restringida al modo Administrador.', 'error');
+      return;
+    }
 
     var reader = new FileReader();
     reader.onload = function () {
@@ -2424,7 +2672,11 @@
       );
       if (!ok) return;
 
+      var currentAuth = state.settings.auth;
       state = parsed.state;
+      if (!state.settings.auth || !state.settings.auth.passwordHash) {
+        state.settings.auth = currentAuth;
+      }
       persist();
       ui.selectedPropertyId = 'all';
       ui.selectedStatus = 'all';
@@ -2440,6 +2692,12 @@
   }
 
   function handleLoadDemoData() {
+    if (isDemoMode()) {
+      handleResetDemoWorkspace();
+      closeModal('modal-settings');
+      return;
+    }
+
     if (state.properties.length > 0 || state.payments.length > 0) {
       var ok = window.confirm(
         'Esto reemplazará tus datos actuales por 3 propiedades y pagos de ejemplo. ¿Continuar?'
@@ -2450,11 +2708,13 @@
     var pinEnabled = state.settings.pinEnabled;
     var pinHash = state.settings.pinHash;
     var currentTheme = state.settings.theme;
+    var currentAuth = state.settings.auth;
 
     state = Storage.buildSampleData();
     state.settings.pinEnabled = pinEnabled;
     state.settings.pinHash = pinHash;
     state.settings.theme = currentTheme;
+    state.settings.auth = currentAuth;
 
     persist();
     ui.selectedPeriod = Properties.getCurrentPeriod();
@@ -2466,12 +2726,20 @@
   }
 
   function handleResetAllData() {
+    if (isDemoMode()) {
+      showToast('El borrado global está deshabilitado en Modo Prueba.', 'error');
+      return;
+    }
     var ok1 = window.confirm(
-      '¿Seguro que querés borrar TODAS las propiedades, pagos y configuraciones?\n\nTe recomendamos exportar un respaldo JSON antes.'
+      '¿Seguro que querés borrar TODAS las propiedades, inquilinos, pagos y configuraciones?\n\nTu cuenta de administrador se conservará. Te recomendamos exportar un respaldo JSON antes.'
     );
     if (!ok1) return;
 
+    var preservedAuth = state.settings.auth;
+    var preservedTheme = state.settings.theme;
     state = Storage.getDefaultState();
+    state.settings.auth = preservedAuth;
+    state.settings.theme = preservedTheme;
     persist();
     ui.selectedPeriod = Properties.getCurrentPeriod();
     ui.selectedPropertyId = 'all';
@@ -2498,10 +2766,31 @@
       openPaymentModal({});
     });
     document.getElementById('btn-toggle-theme').addEventListener('click', toggleTheme);
+    document.getElementById('btn-login-theme').addEventListener('click', toggleTheme);
+    document.getElementById('btn-logout').addEventListener('click', logoutSession);
+    document.getElementById('btn-demo-exit').addEventListener('click', logoutSession);
+    document.getElementById('btn-demo-reset').addEventListener('click', handleResetDemoWorkspace);
+    document.getElementById('form-login').addEventListener('submit', handleLoginSubmit);
+    document.getElementById('btn-enter-demo').addEventListener('click', handleEnterDemoMode);
+    document.getElementById('btn-fill-demo').addEventListener('click', function () {
+      document.getElementById('login-username').value = Storage.DEMO_USER;
+      document.getElementById('login-password').value = Storage.DEMO_PASS;
+      document.getElementById('login-error-msg').textContent = '';
+      document.querySelector('#form-login .auth-submit-btn').focus();
+    });
+    document.getElementById('btn-toggle-login-pass').addEventListener('click', function () {
+      var passEl = document.getElementById('login-password');
+      passEl.type = passEl.type === 'password' ? 'text' : 'password';
+    });
+    document.getElementById('form-auth-credentials').addEventListener('submit', handleAuthCredentialsSubmit);
     document.getElementById('btn-open-settings').addEventListener('click', openSettingsModal);
     document.getElementById('btn-footer-settings').addEventListener('click', openSettingsModal);
     document.getElementById('btn-lock-now').addEventListener('click', lockApp);
     document.getElementById('btn-quick-export').addEventListener('click', function () {
+      if (isDemoMode()) {
+        showToast('La exportación de respaldo solo está habilitada en la cuenta Administrador.', 'error');
+        return;
+      }
       Storage.exportBackup(state);
       showToast('Respaldo JSON descargado.', 'success');
     });
@@ -2866,6 +3155,10 @@
     // Acciones de respaldo y PIN en configuración
     document.getElementById('btn-disable-pin').addEventListener('click', handleDisablePin);
     document.getElementById('btn-export-json').addEventListener('click', function () {
+      if (isDemoMode()) {
+        showToast('La exportación de respaldo solo está habilitada en la cuenta Administrador.', 'error');
+        return;
+      }
       Storage.exportBackup(state);
       showToast('Respaldo JSON exportado.', 'success');
     });
@@ -2882,6 +3175,7 @@
 
     // Teclado físico (PIN y cerrar modales con Escape)
     document.addEventListener('keydown', function (e) {
+      if (!ui.authMode) return;
       if (ui.isLocked) {
         if (/^\d$/.test(e.key)) {
           handlePinKey(e.key);
@@ -2911,12 +3205,24 @@
 
   function init() {
     bindEvents();
-    applyTheme(state.settings.theme);
-    if (state.settings.pinEnabled && state.settings.pinHash) {
-      lockApp();
-    } else {
-      renderAll();
-    }
+
+    var initialTheme = 'light';
+    try {
+      if (global.localStorage.getItem('alquiler_control_theme') === 'dark') {
+        initialTheme = 'dark';
+      }
+    } catch (e) {}
+    applyTheme(initialTheme);
+
+    var adminState = Storage.loadState('admin');
+    Storage.ensureAdminAuthInitialized(adminState).then(function (auth) {
+      var activeSession = Storage.getActiveAuthSession(auth);
+      if (activeSession && activeSession.mode) {
+        enterSession(activeSession.mode, activeSession.username);
+      } else {
+        showLoginScreen();
+      }
+    });
   }
 
   document.addEventListener('DOMContentLoaded', init);
