@@ -66,7 +66,7 @@
 
       <form id="form-login" class="auth-form" novalidate>
         <div class="form-field">
-          <label for="login-username">Usuario o email</label>
+          <label for="login-username">Usuario</label>
           <input type="text" id="login-username" class="input" autocomplete="username" placeholder="Ingresá tu usuario" required>
         </div>
 
@@ -993,35 +993,24 @@
         <hr class="divider">
 
         <div id="settings-auth-section">
-          <div class="form-section-title">Cuenta de acceso (Administrador)</div>
+          <div class="form-section-title">Cuentas de acceso habilitadas (2 usuarios)</div>
           <div class="pin-settings-box">
-            <div class="pin-status-row">
-              <div>
-                <strong id="auth-status-label">Cuenta activa: Administrador</strong>
-                <p class="muted small">Podés actualizar el usuario y contraseña de acceso administrador. La contraseña se guarda con hash SHA-256 (nunca en texto plano).</p>
+            <div class="auth-users-list">
+              <div class="auth-user-row">
+                <div>
+                  <strong id="auth-status-label">Viktor_033$</strong>
+                  <p class="muted small">Administrador personal · Acceso completo y datos propios en almacenamiento independiente.</p>
+                </div>
+                <span class="status-badge status-paid">Administrador</span>
+              </div>
+              <div class="auth-user-row">
+                <div>
+                  <strong>demo</strong>
+                  <p class="muted small">Acceso de prueba (contraseña: <code>demo123</code>) · Entorno aislado con datos de ejemplo.</p>
+                </div>
+                <span class="auth-demo-pill">Modo Prueba</span>
               </div>
             </div>
-            <form id="form-auth-credentials" class="form-grid">
-              <div class="form-field">
-                <label for="auth-edit-username">Usuario de administrador *</label>
-                <input type="text" id="auth-edit-username" class="input" autocomplete="username" required placeholder="Ej: Viktor033">
-              </div>
-              <div class="form-field">
-                <label for="auth-edit-current-pass">Contraseña actual *</label>
-                <input type="password" id="auth-edit-current-pass" class="input" autocomplete="current-password" required placeholder="Tu contraseña actual">
-              </div>
-              <div class="form-field">
-                <label for="auth-edit-new-pass">Nueva contraseña (mín. 4 caracteres)</label>
-                <input type="password" id="auth-edit-new-pass" class="input" autocomplete="new-password" placeholder="Dejar vacío para mantenerla">
-              </div>
-              <div class="form-field">
-                <label for="auth-edit-confirm-pass">Repetir nueva contraseña</label>
-                <input type="password" id="auth-edit-confirm-pass" class="input" autocomplete="new-password" placeholder="Repetir contraseña">
-              </div>
-              <div class="form-field form-field-full settings-save-row" style="margin-top:4px;">
-                <button type="submit" class="btn btn-secondary" id="btn-save-auth">Actualizar credenciales</button>
-              </div>
-            </form>
           </div>
         </div>
 

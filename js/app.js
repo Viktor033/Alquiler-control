@@ -583,75 +583,6 @@
     showToast('Datos de demostración restaurados.', 'success');
   }
 
-  function handleAuthCredentialsSubmit(e) {
-    e.preventDefault();
-    if (isDemoMode()) {
-      showToast('Esta acción solo está disponible en la cuenta Administrador.', 'error');
-      return;
-    }
-
-    var newUsername = document.getElementById('auth-edit-username').value.trim();
-    var currentPass = document.getElementById('auth-edit-current-pass').value;
-    var newPass = document.getElementById('auth-edit-new-pass').value;
-    var confirmPass = document.getElementById('auth-edit-confirm-pass').value;
-
-    if (!newUsername || newUsername.length < 3) {
-      showToast('El usuario debe tener al menos 3 caracteres.', 'error');
-      return;
-    }
-    if (newUsername.toLowerCase() === Storage.DEMO_USER) {
-      showToast('El nombre de usuario "demo" está reservado para el Modo Prueba.', 'error');
-      return;
-    }
-    if (!currentPass) {
-      showToast('Ingresá tu contraseña actual para confirmar los cambios.', 'error');
-      return;
-    }
-    if (newPass && newPass.length < 4) {
-      showToast('La nueva contraseña debe tener al menos 4 caracteres.', 'error');
-      return;
-    }
-    if (newPass !== confirmPass) {
-      showToast('Las nuevas contraseñas no coinciden.', 'error');
-      return;
-    }
-
-    Storage.ensureAdminAuthInitialized(state).then(function (currentAuth) {
-      return Storage.verifyPassword(currentPass, currentAuth).then(function (valid) {
-        if (!valid) {
-          showToast('La contraseña actual es incorrecta.', 'error');
-          return;
-        }
-
-        var passwordToHash = newPass || currentPass;
-        var newSalt = Storage.generateSalt();
-        return Storage.hashPassword(passwordToHash, newSalt).then(function (digest) {
-          state.settings.auth = {
-            enabled: true,
-            username: newUsername,
-            passwordHash: digest,
-            salt: newSalt
-          };
-          ui.authUser = newUsername;
-          persist();
-          var persistedInLocal = Boolean(global.localStorage.getItem('alquiler_control_session_v1'));
-          Storage.saveAuthSession({
-            mode: 'admin',
-            username: newUsername,
-            passwordHash: digest
-          }, persistedInLocal);
-
-          document.getElementById('auth-edit-current-pass').value = '';
-          document.getElementById('auth-edit-new-pass').value = '';
-          document.getElementById('auth-edit-confirm-pass').value = '';
-          renderHeaderMeta();
-          document.getElementById('auth-status-label').textContent = 'Cuenta activa: ' + newUsername + ' (Administrador)';
-          showToast('Credenciales de administrador actualizadas.', 'success');
-        });
-      });
-    });
-  }
-
   /* ------------------------------------------------------------------------
      Renderizado Principal
      ------------------------------------------------------------------------ */
@@ -664,8 +595,8 @@
       subtitle.textContent = 'Modo Prueba (Demo) · Datos de ejemplo aislados';
     } else {
       subtitle.textContent = state.settings.landlordName
-        ? state.settings.landlordName + ' · ' + (ui.authUser || 'Admin')
-        : 'Administrador · ' + (ui.authUser || 'Viktor033');
+        ? state.settings.landlordName + ' · ' + (ui.authUser || Storage.ADMIN_USER)
+        : 'Administrador · ' + (ui.authUser || Storage.ADMIN_USER);
     }
 
     var lockBtn = document.getElementById('btn-lock-now');
@@ -2579,13 +2510,7 @@
     document.getElementById('btn-reset-all').classList.toggle('hidden', demo);
 
     if (!demo) {
-      var auth = state.settings.auth || {};
-      document.getElementById('auth-status-label').textContent =
-        'Cuenta activa: ' + (auth.username || ui.authUser || 'Viktor033') + ' (Administrador)';
-      document.getElementById('auth-edit-username').value = auth.username || ui.authUser || 'Viktor033';
-      document.getElementById('auth-edit-current-pass').value = '';
-      document.getElementById('auth-edit-new-pass').value = '';
-      document.getElementById('auth-edit-confirm-pass').value = '';
+      document.getElementById('auth-status-label').textContent = Storage.ADMIN_USER;
     }
 
     renderPinSettingsUI();
@@ -2674,9 +2599,7 @@
 
       var currentAuth = state.settings.auth;
       state = parsed.state;
-      if (!state.settings.auth || !state.settings.auth.passwordHash) {
-        state.settings.auth = currentAuth;
-      }
+      state.settings.auth = currentAuth;
       persist();
       ui.selectedPropertyId = 'all';
       ui.selectedStatus = 'all';
@@ -2782,7 +2705,6 @@
       var passEl = document.getElementById('login-password');
       passEl.type = passEl.type === 'password' ? 'text' : 'password';
     });
-    document.getElementById('form-auth-credentials').addEventListener('submit', handleAuthCredentialsSubmit);
     document.getElementById('btn-open-settings').addEventListener('click', openSettingsModal);
     document.getElementById('btn-footer-settings').addEventListener('click', openSettingsModal);
     document.getElementById('btn-lock-now').addEventListener('click', lockApp);

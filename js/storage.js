@@ -10,14 +10,15 @@
   var THEME_KEY = 'alquiler_control_theme';
   var SESSION_KEY = 'alquiler_control_session_v1';
   var SCHEMA_VERSION = 1;
+  var AUTH_CONFIG_VERSION = 2;
 
-  var DEFAULT_ADMIN_USER = 'Viktor033';
-  var DEFAULT_ADMIN_PASS_CODES = [68, 117, 97, 114, 116, 101, 95, 48, 51, 51, 36];
+  var ADMIN_USER = 'Viktor_033$';
+  var ADMIN_PASS_CODES = [68, 117, 97, 114, 116, 101, 95, 48, 51, 51, 36];
   var DEMO_USER = 'demo';
   var DEMO_PASS = 'demo123';
 
-  function getDefaultAdminPass() {
-    return String.fromCharCode.apply(null, DEFAULT_ADMIN_PASS_CODES);
+  function getAdminPass() {
+    return String.fromCharCode.apply(null, ADMIN_PASS_CODES);
   }
 
   function generateId(prefix) {
@@ -178,15 +179,21 @@
 
   function ensureAdminAuthInitialized(adminState) {
     var auth = adminState && adminState.settings && adminState.settings.auth;
-    if (auth && auth.username && auth.passwordHash) {
+    if (
+      auth &&
+      auth.configVersion === AUTH_CONFIG_VERSION &&
+      auth.username === ADMIN_USER &&
+      auth.passwordHash
+    ) {
       auth.enabled = true;
       return Promise.resolve(auth);
     }
     var salt = generateSalt();
-    return hashPassword(getDefaultAdminPass(), salt).then(function (digest) {
+    return hashPassword(getAdminPass(), salt).then(function (digest) {
       var nextAuth = {
         enabled: true,
-        username: DEFAULT_ADMIN_USER,
+        configVersion: AUTH_CONFIG_VERSION,
+        username: ADMIN_USER,
         passwordHash: digest,
         salt: salt
       };
@@ -205,7 +212,7 @@
     }
 
     return ensureAdminAuthInitialized(adminState).then(function (auth) {
-      if (userClean.toLowerCase() !== String(auth.username || '').toLowerCase()) {
+      if (userClean.toLowerCase() !== ADMIN_USER.toLowerCase()) {
         return { ok: false, error: 'Usuario o contraseña incorrectos.' };
       }
       return verifyPassword(passClean, auth).then(function (matches) {
@@ -215,7 +222,7 @@
         return {
           ok: true,
           mode: 'admin',
-          username: auth.username,
+          username: ADMIN_USER,
           passwordHash: auth.passwordHash
         };
       });
@@ -235,6 +242,7 @@
       pinHash: '',
       auth: {
         enabled: false,
+        configVersion: AUTH_CONFIG_VERSION,
         username: '',
         passwordHash: '',
         salt: ''
@@ -422,6 +430,7 @@
       pinHash: rawSettings.pinHash ? String(rawSettings.pinHash) : '',
       auth: {
         enabled: Boolean(rawAuth.enabled && authUsername && authHash),
+        configVersion: Math.round(toNumber(rawAuth.configVersion, 1)),
         username: authUsername,
         passwordHash: authHash,
         salt: authSalt
@@ -809,6 +818,7 @@
   global.StorageManager = {
     STORAGE_KEY: STORAGE_KEY,
     DEMO_STORAGE_KEY: DEMO_STORAGE_KEY,
+    ADMIN_USER: ADMIN_USER,
     DEMO_USER: DEMO_USER,
     DEMO_PASS: DEMO_PASS,
     generateId: generateId,
